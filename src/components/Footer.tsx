@@ -1,15 +1,14 @@
 import { Logo } from "./Logo";
-import { Instagram, Youtube, Twitter, Facebook, ArrowRight } from "lucide-react";
-
-const cols = [
-  {
-    title: "Shop",
-    links: ["Whey Protein", "Creatine", "Mass Gainer", "Pre-Workout", "Bestsellers"],
-  },
-];
+import { Instagram, MapPin, ArrowRight } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { categoriesQueryOptions } from "@/lib/products";
+import { Link } from "@tanstack/react-router";
 
 export function Footer() {
   const instagramUrl = "https://www.instagram.com/kickoff_gym?utm_source=ig_web_button_share_sheet&igsh=ZDNlZDc0MzIxNw==";
+  const mapUrl = "https://maps.app.goo.gl/DKFgADbcadXoFQyE6";
+
+  const { data: categories } = useQuery(categoriesQueryOptions());
 
   return (
     <footer className="bg-ink text-ink-foreground">
@@ -57,32 +56,59 @@ export function Footer() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Instagram"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 hover:bg-primary hover:border-primary transition-base"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 hover:bg-primary hover:border-primary transition-base text-ink-foreground/80 hover:text-white"
             >
               <Instagram className="h-4 w-4" />
+            </a>
+            <a
+              href={mapUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Visit Our Store"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 hover:bg-primary hover:border-primary transition-base text-ink-foreground/80 hover:text-white"
+              title="Visit Our Store"
+            >
+              <MapPin className="h-4 w-4" />
             </a>
           </div>
         </div>
 
-        {cols.map((col) => (
-          <div key={col.title}>
-            <h4 className="font-display text-sm uppercase tracking-[0.25em] text-primary mb-4">
-              {col.title}
-            </h4>
-            <ul className="space-y-3">
-              {col.links.map((l) => (
-                <li key={l}>
-                  <a
-                    href="#"
+        <div>
+          <h4 className="font-display text-sm uppercase tracking-[0.25em] text-primary mb-4">
+            Shop
+          </h4>
+          <ul className="space-y-3">
+            {categories && categories.length > 0 ? (
+              categories.slice(0, 4).map((c) => (
+                <li key={c.slug}>
+                  <Link
+                    to={`/category/${c.slug}`}
                     className="text-sm text-ink-foreground/70 hover:text-primary transition-base"
                   >
-                    {l}
-                  </a>
+                    {c.name}
+                  </Link>
                 </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+              ))
+            ) : (
+              <>
+                <li>
+                  <Link to="/category/whey" className="text-sm text-ink-foreground/70 hover:text-primary transition-base">Whey Protein</Link>
+                </li>
+                <li>
+                  <Link to="/category/creatine" className="text-sm text-ink-foreground/70 hover:text-primary transition-base">Creatine</Link>
+                </li>
+              </>
+            )}
+            <li>
+              <Link
+                to="/#bestsellers"
+                className="text-sm text-ink-foreground/70 hover:text-primary transition-base font-bold"
+              >
+                Bestsellers
+              </Link>
+            </li>
+          </ul>
+        </div>
       </div>
 
       <div className="border-t border-white/10">

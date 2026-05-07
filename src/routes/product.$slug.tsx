@@ -1,9 +1,11 @@
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { ChevronRight, Plus, ShieldCheck, Star, Truck, Award } from "lucide-react";
-import { inr, productBySlugQueryOptions } from "@/lib/products";
+import { useSuspenseQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, Plus, ShieldCheck, Star, Truck, Award, User as UserIcon } from "lucide-react";
+import { inr, productBySlugQueryOptions, productReviewsQueryOptions, submitProductReview } from "@/lib/products";
 import { useCart } from "@/context/CartContext";
+import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
+import { useState } from "react";
 
 export const Route = createFileRoute("/product/$slug")({
   loader: async ({ params, context: { queryClient } }) => {
@@ -83,6 +85,31 @@ function ProductPage() {
   const { slug } = Route.useParams();
   const { data: product } = useSuspenseQuery(productBySlugQueryOptions(slug));
   const { addToCart } = useCart();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  const [rating, setRating] = useState(5);
+  const [reviewText, setReviewText] = useState("");
+
+  const { data: reviews = [] } = useQuery(productReviewsQueryOptions(product?.id || ""));
+
+  const submitReviewMutation = useMutation({
+    mutationFn: () => submitProductReview(
+      product.id,
+      user!.id,
+      user!.email || "",
+      rating,
+      reviewText
+    ),
+    onSuccess: () => {
+      toast.success("Review submitted successfully");
+      setReviewText("");
+      queryClient.invalidateQueries({ queryKey: ["product_reviews", product.id] });
+    },
+    onError: (err: any) => {
+      toast.error(err.message || "Failed to submit review");
+    }
+  });
 
   if (!product) return <ProductNotFound />;
 
@@ -90,6 +117,13 @@ function ProductPage() {
     ? Math.round(((product.mrp - product.price) / product.mrp) * 100)
     : 0;
   const inStock = product.stock > 0;
+
+  const totalReviews = reviews.length;
+  const averageRating = totalReviews > 0
+    ? reviews.reduce((acc, r) => acc + r.rating, 0) / totalReviews
+    : Number(product.rating) || 5;
+
+  const hasUserReviewed = user ? reviews.some(r => r.user_id === user.id) : false;
 
   return (
     <main className="mx-auto max-w-7xl px-4 md:px-8 pt-28 md:pt-32 pb-20">
@@ -139,15 +173,15 @@ function ProductPage() {
                 <Star
                   key={i}
                   className={`h-4 w-4 ${
-                    i < Math.round(Number(product.rating))
+                    i < Math.round(averageRating)
                       ? "fill-primary text-primary"
                       : "text-muted-foreground/40"
                   }`}
                 />
               ))}
             </div>
-            <span className="font-semibold">{Number(product.rating).toFixed(1)}</span>
-            <span className="text-muted-foreground">({product.reviews} reviews)</span>
+            <span className="font-semibold">{averageRating.toFixed(1)}</span>
+            <span className="text-muted-foreground">({totalReviews} reviews)</span>
           </div>
 
           <div className="mt-6 flex items-baseline gap-3">
@@ -191,12 +225,16 @@ function ProductPage() {
             >
               <Plus className="h-4 w-4" /> Add to Cart
             </button>
-            <button
+            <Link
+              to="/checkout"
+              onClick={() => {
+                addToCart(product, 1);
+              }}
               disabled={!inStock}
               className="flex-1 inline-flex items-center justify-center rounded-full bg-ink text-ink-foreground py-4 text-xs font-bold tracking-[0.2em] uppercase hover:opacity-90 transition-base disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Buy Now
-            </button>
+            </Link>
           </div>
 
           {/* Trust badges */}
@@ -213,6 +251,142 @@ function ProductPage() {
               <Award className="h-6 w-6 text-primary" />
               <span className="text-[10px] font-bold tracking-[0.2em] uppercase">Lab Tested</span>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Reviews Section */}
+      <div className="mt-24 pt-16 border-t border-white/10">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+          <div>
+            <h2 className="font-display text-3xl md:text-5xl uppercase">Customer Reviews</h2>
+            <div className="mt-3 flex items-center gap-3">
+              <div className="flex items-center">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Star
+                    key={i}
+                    className={`h-5 w-5 ${
+                      i < Math.round(averageRating)
+                        ? "fill-primary text-primary"
+                        : "text-muted-foreground/40"
+                    }`}
+                  />
+                ))}
+              </div>
+              <span className="font-bold text-lg">{averageRating.toFixed(1)} out of 5</span>
+              <span className="text-muted-foreground">Based on {totalReviews} reviews</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-12 gap-12">
+          {/* Write a Review */}
+          <div className="md:col-span-4">
+            <div className="bg-secondary/50 border border-white/5 p-6 rounded-2xl sticky top-24">
+              <h3 className="font-display text-xl uppercase mb-4">Write a Review</h3>
+              
+              {!user ? (
+                <div className="text-sm text-muted-foreground">
+                  <p className="mb-4">You must be logged in to write a review.</p>
+                  <button onClick={() => window.dispatchEvent(new Event('open-auth'))} className="w-full rounded-full bg-white/10 text-white py-3 text-xs font-bold tracking-[0.2em] uppercase hover:bg-white/20 transition-colors">
+                    Sign In
+                  </button>
+                </div>
+              ) : hasUserReviewed ? (
+                <div className="text-sm text-muted-foreground">
+                  <p>You have already submitted a review for this product. Thank you!</p>
+                </div>
+              ) : (
+                <form 
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (rating === 0) return toast.error("Please select a rating");
+                    if (!reviewText.trim()) return toast.error("Please write a review");
+                    submitReviewMutation.mutate();
+                  }}
+                  className="space-y-4"
+                >
+                  <div>
+                    <label className="text-xs font-bold tracking-[0.2em] uppercase text-muted-foreground mb-2 block">Rating</label>
+                    <div className="flex gap-2">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setRating(star)}
+                          className="focus:outline-none transition-transform hover:scale-110"
+                        >
+                          <Star className={`h-6 w-6 ${rating >= star ? 'fill-primary text-primary' : 'text-muted-foreground/40 hover:text-primary/50'}`} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  
+                  <div>
+                    <label htmlFor="review" className="text-xs font-bold tracking-[0.2em] uppercase text-muted-foreground mb-2 block">Your Review</label>
+                    <textarea
+                      id="review"
+                      value={reviewText}
+                      onChange={(e) => setReviewText(e.target.value)}
+                      placeholder="What did you think about this product?"
+                      className="w-full bg-background border border-white/10 rounded-lg p-3 text-sm min-h-[120px] focus:outline-none focus:border-primary/50 transition-colors resize-none"
+                    />
+                  </div>
+                  
+                  <button
+                    type="submit"
+                    disabled={submitReviewMutation.isPending}
+                    className="w-full rounded-full bg-primary text-primary-foreground py-3 text-xs font-bold tracking-[0.2em] uppercase hover:bg-primary-glow transition-all shadow-glow disabled:opacity-50"
+                  >
+                    {submitReviewMutation.isPending ? "Submitting..." : "Submit Review"}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+
+          {/* Review List */}
+          <div className="md:col-span-8 space-y-6">
+            {reviews.length === 0 ? (
+              <div className="text-center py-16 bg-secondary/30 rounded-2xl border border-white/5">
+                <p className="text-muted-foreground">No reviews yet. Be the first to review this product!</p>
+              </div>
+            ) : (
+              reviews.map((r) => (
+                <div key={r.id} className="bg-secondary/30 border border-white/5 p-6 rounded-2xl">
+                  <div className="flex justify-between items-start mb-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-muted-foreground">
+                        <UserIcon className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="font-bold text-sm">
+                          {r.user_email.split('@')[0]}
+                        </p>
+                        <div className="flex items-center gap-1 mt-1">
+                          {Array.from({ length: 5 }).map((_, i) => (
+                            <Star
+                              key={i}
+                              className={`h-3 w-3 ${
+                                i < r.rating
+                                  ? "fill-primary text-primary"
+                                  : "text-muted-foreground/40"
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(r.created_at).toLocaleDateString()}
+                    </span>
+                  </div>
+                  <p className="text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap">
+                    {r.review}
+                  </p>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>

@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useState } from 'react';
 import { Plus, Edit2, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { normalizeCategory } from '@/lib/products';
 
 export const Route = createFileRoute('/admin/products')({
   component: AdminProducts,
@@ -13,46 +14,54 @@ function AdminProducts() {
   const queryClient = useQueryClient();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<any>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
   
   const { data: products, isLoading } = useQuery({
     queryKey: ['admin-products'],
     queryFn: async () => {
+      console.log("[PRODUCTS] Fetching products...");
       const { data, error } = await supabase
         .from("products")
         .select("*")
         .order("created_at", { ascending: false });
 
-      console.log("Fetched Products Data:", data);
-      if (error) console.log("Fetched Products Error:", error);
-
       if (error) {
-        console.error("Error fetching products:", error);
+        console.error("Products fetch error:", error);
         throw error;
       }
 
       return data;
     },
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('products').delete().eq('id', id);
+      console.log("DELETE START:", id);
+      const { data, error } = await supabase.from('products').delete().eq('id', id).select();
+      console.log("DELETE RESULT:", data, error);
       if (error) throw new Error('Failed to delete product: ' + error.message);
     },
     onSuccess: () => {
       toast.success('Product deleted successfully');
       queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
     },
     onError: (error: any) => {
+      console.error("Delete error:", error);
       toast.error(error.message);
     }
   });
 
   const saveMutation = useMutation({
     mutationFn: async (data: any) => {
+      console.log("SAVE START:", data);
       let imageUrl = data.image;
       
       if (data.imageFile && data.imageFile.size > 0) {
+        console.log("UPLOAD START:", data.imageFile.name);
         const file = data.imageFile;
         const fileName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
         
@@ -61,54 +70,69 @@ function AdminProducts() {
           .upload(fileName, file, { upsert: true });
           
         if (uploadError) {
-          console.error("Upload Error:", uploadError);
+          console.error("UPLOAD FAILURE:", uploadError);
           throw new Error("Image upload failed: " + uploadError.message);
         }
         
         const { data: { publicUrl } } = supabase.storage.from("products").getPublicUrl(fileName);
         imageUrl = publicUrl;
-        console.log("UPLOAD:", imageUrl);
+        console.log("UPLOAD SUCCESS - URL:", imageUrl);
       }
+
+      const normalizedCategory = normalizeCategory(data.category);
+      if (!normalizedCategory) {
+        throw new Error("Category cannot be empty");
+      }
+      console.log("Saving category:", normalizedCategory);
 
       const isEdit = !!data.id;
       
       const payload: any = {
         name: data.name,
-        category: data.category,
-        price: data.price,
-        mrp: data.mrp,
-        stock: data.stock,
+        category: normalizedCategory,
+        price: Number(data.price),
+        mrp: data.mrp ? Number(data.mrp) : null,
+        stock: Number(data.stock),
         image: imageUrl || "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?q=80&w=2070&auto=format&fit=crop",
         description: data.description,
         is_active: data.is_active,
-        is_featured: data.is_featured,
+        featured: data.featured,
       };
 
       if (!data.slug && payload.name) {
-        payload.slug = payload.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        // Append a short random string to ensure the slug is always unique
+        const randomSuffix = Math.random().toString(36).substring(2, 6);
+        payload.slug = `${payload.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${randomSuffix}`;
       }
 
       if (isEdit) {
-        const { error } = await supabase.from('products').update(payload).eq('id', data.id);
+        console.log("UPDATE START:", payload);
+        const { data: updatedData, error } = await supabase.from('products').update(payload).eq('id', data.id).select();
+        console.log("UPDATE RESULT:", updatedData, error);
         if (error) throw new Error('Failed to update product: ' + error.message);
-        return { ...payload, id: data.id };
+        return updatedData[0];
       } else {
+        console.log("INSERT START:", payload);
         const { data: newProduct, error } = await supabase.from('products').insert([payload]).select().single();
+        console.log("INSERT RESULT:", newProduct, error);
         if (error) {
-          console.log("Insert Error:", error);
+          console.error("Insert Error:", error);
           throw new Error('Failed to create product: ' + error.message);
         }
-        console.log("Insert result:", newProduct, error);
         return newProduct;
       }
     },
     onSuccess: () => {
       toast.success('Product saved successfully');
       queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
       setIsModalOpen(false);
       setEditingProduct(null);
+      setImagePreview(null);
     },
     onError: (error: any) => {
+      console.error("Save error:", error);
       toast.error(error.message);
     }
   });
@@ -121,7 +145,19 @@ function AdminProducts() {
 
   const handleEdit = (product: any) => {
     setEditingProduct(product);
+    setImagePreview(product.image);
     setIsModalOpen(true);
+  };
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setImagePreview(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -131,14 +167,14 @@ function AdminProducts() {
       ...(editingProduct?.id ? { id: editingProduct.id } : {}),
       name: formData.get('name'),
       category: formData.get('category'),
-      price: parseInt(formData.get('price') as string, 10),
-      mrp: parseInt(formData.get('mrp') as string, 10) || null,
-      stock: parseInt(formData.get('stock') as string, 10),
+      price: formData.get('price'),
+      mrp: formData.get('mrp'),
+      stock: formData.get('stock'),
       imageFile: formData.get('imageFile') as File,
-      image: editingProduct?.image, // Fallback applied on server
+      image: editingProduct?.image,
       description: formData.get('description'),
-      is_active: editingProduct ? formData.get('is_active') === 'on' : true,
-      is_featured: formData.get('is_featured') === 'on',
+      is_active: formData.get('is_active') === 'on',
+      featured: formData.get('featured') === 'on',
     };
     saveMutation.mutate(data);
   };
@@ -148,7 +184,7 @@ function AdminProducts() {
       <div className="flex items-center justify-between mb-8">
         <h2 className="text-4xl font-display uppercase tracking-wider">Products</h2>
         <button 
-          onClick={() => { setEditingProduct(null); setIsModalOpen(true); }}
+          onClick={() => { setEditingProduct(null); setImagePreview(null); setIsModalOpen(true); }}
           className="bg-primary text-primary-foreground font-bold tracking-widest uppercase text-sm px-6 py-3 rounded hover:bg-primary-glow shadow-glow transition-all flex items-center gap-2"
         >
           <Plus className="w-5 h-5" /> Add Product
@@ -257,9 +293,18 @@ function AdminProducts() {
 
               <div className="space-y-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Product Image</label>
-                <input type="file" accept="image/*" name="imageFile" className="w-full bg-black/50 border border-white/10 rounded px-4 py-2 text-white focus:outline-none focus:border-primary transition-colors file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary file:text-primary-foreground hover:file:bg-primary/90" />
-                {editingProduct?.image && (
-                   <p className="text-xs text-muted-foreground mt-2">Current: <a href={editingProduct.image} target="_blank" rel="noreferrer" className="text-primary hover:underline line-clamp-1">{editingProduct.image}</a></p>
+                <input type="file" accept="image/*" name="imageFile" onChange={handleImageChange} className="w-full bg-black/50 border border-white/10 rounded px-4 py-2 text-white focus:outline-none focus:border-primary transition-colors file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary file:text-primary-foreground hover:file:bg-primary/90" />
+                {imagePreview && (
+                   <div className="mt-4 relative w-32 h-32 rounded-lg overflow-hidden border border-white/10">
+                     <img src={imagePreview} alt="Preview" className="w-full h-full object-cover" />
+                     <button 
+                       type="button" 
+                       onClick={() => setImagePreview(null)}
+                       className="absolute top-1 right-1 bg-black/60 rounded-full p-1 text-white hover:bg-primary transition-colors"
+                     >
+                       <X className="w-3 h-3" />
+                     </button>
+                   </div>
                 )}
               </div>
 
@@ -274,7 +319,7 @@ function AdminProducts() {
                   <span className="text-sm font-bold uppercase tracking-wider">Active</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" name="is_featured" defaultChecked={editingProduct?.is_featured} className="w-4 h-4 accent-primary" />
+                  <input type="checkbox" name="featured" defaultChecked={editingProduct?.featured} className="w-4 h-4 accent-primary" />
                   <span className="text-sm font-bold uppercase tracking-wider">Featured</span>
                 </label>
               </div>
@@ -282,7 +327,7 @@ function AdminProducts() {
               <div className="pt-6 border-t border-white/10 flex justify-end gap-4 shrink-0">
                 <button 
                   type="button" 
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={() => { setIsModalOpen(false); setImagePreview(null); }}
                   className="px-6 py-2 rounded font-bold uppercase tracking-wider text-sm hover:bg-white/5 transition-colors"
                 >
                   Cancel

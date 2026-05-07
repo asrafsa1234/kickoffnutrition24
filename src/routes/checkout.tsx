@@ -106,24 +106,38 @@ function CheckoutPage() {
     if (cartItems.length === 0) return;
     setIsProcessing(true);
 
+    const payload = {
+      user_id: user?.id || null,
+      user_email: formData.details.email || user?.email || null,
+      customer_name: formData.details.fullName,
+      phone: formData.details.phone,
+      address_line: `${formData.address.line1} ${formData.address.line2}`.trim(),
+      city: formData.address.city,
+      state: formData.address.state,
+      postal_code: formData.address.pincode,
+      country: "India",
+      payment_method: formData.payment.method,
+      payment_status: formData.payment.method === "cod" ? "pending" : "paid",
+      order_status: "processing",
+      subtotal: cartTotal,
+      shipping: 0,
+      total: cartTotal,
+      items: cartItems.map((item) => ({
+        id: item.product.id,
+        name: item.product.name,
+        price: item.product.price,
+        quantity: item.quantity,
+      })),
+    };
+
     if (formData.payment.method === "cod") {
       // Process COD Order
       try {
         toast.loading("Processing order...", { id: "checkout" });
-        await createOrder(
-          cartItems.map((item) => ({
-            id: item.product.id,
-            name: item.product.name,
-            price: item.product.price,
-            quantity: item.quantity,
-          })),
-          user?.id || null,
-          cartTotal,
-          "COD"
-        );
+        await createOrder(payload);
         clearCart();
         toast.success("Order placed successfully!", { id: "checkout" });
-        navigate({ to: "/" });
+        navigate({ to: "/order-success" });
       } catch (error) {
         console.error("Order creation failed:", error);
         toast.error("Failed to place order. Please try again.", { id: "checkout" });
@@ -149,21 +163,10 @@ function CheckoutPage() {
           handler: async function (response: any) {
             try {
               toast.loading("Processing order...", { id: "checkout" });
-              await createOrder(
-                cartItems.map((item) => ({
-                  id: item.product.id,
-                  name: item.product.name,
-                  price: item.product.price,
-                  quantity: item.quantity,
-                })),
-                user?.id || null,
-                cartTotal,
-                response.razorpay_payment_id
-              );
-
+              await createOrder({ ...payload, payment_status: "paid" });
               clearCart();
               toast.success("Order placed successfully!", { id: "checkout" });
-              navigate({ to: "/" });
+              navigate({ to: "/order-success" });
             } catch (error) {
               console.error("Order creation failed:", error);
               toast.error("Failed to save order. Please contact support.", { id: "checkout" });

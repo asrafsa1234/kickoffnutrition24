@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
-import { useAuth } from "@/context/AuthContext";
+import { useAuth, ADMIN_EMAILS } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { Eye, EyeOff } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -34,7 +34,7 @@ export function AuthModal({
         if (error) throw error;
         toast.success("Successfully signed in");
         onOpenChange(false);
-        if (data?.user?.email === "asraffmohamed33@gmail.com") {
+        if (data?.user?.email && ADMIN_EMAILS.includes(data.user.email)) {
           navigate({ to: '/admin' });
         } else {
           navigate({ to: '/account' });

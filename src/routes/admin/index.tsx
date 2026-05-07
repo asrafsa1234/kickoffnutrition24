@@ -8,28 +8,40 @@ export const Route = createFileRoute('/admin/')({
 });
 
 function AdminDashboard() {
-  const { data: products } = useQuery({
+  const { data: products, isLoading: productsLoading } = useQuery({
     queryKey: ['admin-products'],
     queryFn: async () => {
+      console.log("DASHBOARD PRODUCTS FETCH EXECUTION");
       const { data, error } = await supabase.from('products').select('*');
-      console.log("Supabase products:", data, error);
-      if (error) throw error;
+      if (error) {
+        console.error("Dashboard products fetch error:", error);
+        throw error;
+      }
       return data;
     },
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    refetchOnWindowFocus: false,
   });
 
-  const { data: orders } = useQuery({
+  const { data: orders, isLoading: ordersLoading } = useQuery({
     queryKey: ['admin-orders'],
     queryFn: async () => {
+      console.log("DASHBOARD ORDERS FETCH EXECUTION");
       const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
-      if (error) throw error;
+      if (error) {
+        console.error("Dashboard orders fetch error:", error);
+        throw error;
+      }
       return data;
     },
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    refetchOnWindowFocus: false,
   });
+
+  const isLoading = productsLoading || ordersLoading;
 
   const totalProducts = products?.length || 0;
   const totalOrders = orders?.length || 0;
-  
   const revenue = orders?.reduce((acc: number, order: any) => acc + (order.total_amount || 0), 0) || 0;
   const pendingOrders = orders?.filter((o: any) => o.status === 'pending').length || 0;
 
@@ -41,6 +53,14 @@ function AdminDashboard() {
     { title: 'Total Products', value: totalProducts, icon: Package, color: 'text-primary' },
     { title: 'Pending Orders', value: pendingOrders, icon: Clock, color: 'text-yellow-500' },
   ];
+
+  if (isLoading) {
+    return (
+      <div className="p-8 flex items-center justify-center min-h-[400px]">
+        <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-8">
@@ -92,7 +112,7 @@ function AdminDashboard() {
                         {order.status}
                       </span>
                     </td>
-                    <td className="p-4 text-right font-bold">₹{order.total_amount.toLocaleString('en-IN')}</td>
+                    <td className="p-4 text-right font-bold text-primary">₹{order.total_amount.toLocaleString('en-IN')}</td>
                   </tr>
                 ))}
               </tbody>

@@ -20,10 +20,10 @@ export type Database = {
           category: string
           created_at: string
           description: string | null
+          featured: boolean
           id: string
           image: string
           is_active: boolean
-          is_featured: boolean
           mrp: number | null
           name: string
           price: number
@@ -39,10 +39,10 @@ export type Database = {
           category: string
           created_at?: string
           description?: string | null
+          featured?: boolean
           id?: string
           image: string
           is_active?: boolean
-          is_featured?: boolean
           mrp?: number | null
           name: string
           price: number
@@ -58,10 +58,10 @@ export type Database = {
           category?: string
           created_at?: string
           description?: string | null
+          featured?: boolean
           id?: string
           image?: string
           is_active?: boolean
-          is_featured?: boolean
           mrp?: number | null
           name?: string
           price?: number
@@ -73,6 +73,86 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      },
+      orders: {
+        Row: {
+          id: string
+          user_id: string | null
+          total_amount: number
+          payment_id: string | null
+          status: string
+          products: Json | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id?: string | null
+          total_amount: number
+          payment_id?: string | null
+          status?: string
+          products?: Json | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string | null
+          total_amount?: number
+          payment_id?: string | null
+          status?: string
+          products?: Json | null
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "orders_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          }
+        ]
+      },
+      order_items: {
+        Row: {
+          id: string
+          order_id: string | null
+          product_id: string | null
+          quantity: number
+          price: number
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          order_id?: string | null
+          product_id?: string | null
+          quantity: number
+          price: number
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          order_id?: string | null
+          product_id?: string | null
+          quantity?: number
+          price?: number
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_items_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          }
+        ]
       }
     }
     Views: {
